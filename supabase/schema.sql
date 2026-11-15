@@ -931,8 +931,11 @@ $$;
 -- Function: Return bookable candidate start times without exposing booking or customer details.
 -- Recurring availability precedence for one active instructor:
 -- Service > Type > Category > General. Same-scope periods are merged.
--- No applicable active availability rule means no bookable times for that day.
--- Availability Exceptions and payment holds are intentionally not checked yet.
+-- Date-specific exceptions are layered from least to most specific:
+-- Business-wide > Resource > Category > Type > Service (applied in that order).
+-- At equal specificity, unavailable wins over available for overlapping times.
+-- Available exceptions may add time within business hours even without a recurring rule.
+-- Payment holds are intentionally not checked yet.
 CREATE OR REPLACE FUNCTION public.get_unbooked_slot_starts(
   p_service_code text,
   p_candidate_starts timestamptz[]
@@ -1011,7 +1014,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  WITH applicable_rules AS (
+  WITH RECURSIVE applicable_rules AS (
     SELECT a.day_of_week,
            a.start_time,
            a.end_time,
@@ -1046,6 +1049,87 @@ BEGIN
     FROM ranked_rules AS rr
     WHERE rr.priority = rr.highest_priority
     GROUP BY rr.day_of_week
+  ),
+  proposed_dates AS (
+    SELECT DISTINCT (p.start_at AT TIME ZONE v_timezone)::date AS local_date,
+           EXTRACT(DOW FROM (p.start_at AT TIME ZONE v_timezone))::integer AS day_of_week
+    FROM unnest(p_candidate_starts) AS p(start_at)
+    WHERE p.start_at IS NOT NULL
+  ),
+  initial_availability AS (
+    SELECT pd.local_date,
+           COALESCE(pp.minutes_available, '{}'::nummultirange) AS minutes_available
+    FROM proposed_dates AS pd
+    LEFT JOIN permitted_periods AS pp ON pp.day_of_week = pd.day_of_week
+  ),
+  exception_groups AS (
+    SELECT e.date AS local_date,
+           CASE
+             WHEN e.service_id IS NOT NULL THEN 5
+             WHEN e.service_type_id IS NOT NULL THEN 4
+             WHEN e.service_category_id IS NOT NULL THEN 3
+             WHEN e.resource_id IS NOT NULL THEN 2
+             ELSE 1
+           END AS priority,
+           COALESCE(
+             range_agg(numrange(
+               COALESCE(EXTRACT(EPOCH FROM e.start_time) / 60, 0),
+               COALESCE(EXTRACT(EPOCH FROM e.end_time) / 60, 1440),
+               '[)'
+             )) FILTER (WHERE e.is_available IS TRUE),
+             '{}'::nummultirange
+           ) AS added_minutes,
+           COALESCE(
+             range_agg(numrange(
+               COALESCE(EXTRACT(EPOCH FROM e.start_time) / 60, 0),
+               COALESCE(EXTRACT(EPOCH FROM e.end_time) / 60, 1440),
+               '[)'
+             )) FILTER (WHERE e.is_available IS FALSE),
+             '{}'::nummultirange
+           ) AS removed_minutes
+    FROM public.availability_exceptions AS e
+    JOIN proposed_dates AS pd ON pd.local_date = e.date
+    WHERE e.is_active IS TRUE
+      AND (e.resource_id IS NULL OR e.resource_id = v_resource_id)
+      AND (e.service_type_id IS NULL OR e.service_type_id = v_service_type_id)
+      AND (e.service_category_id IS NULL OR e.service_category_id = v_service_category_id)
+      AND (e.service_id IS NULL OR e.service_id = v_service_id)
+    GROUP BY e.date,
+             CASE
+               WHEN e.service_id IS NOT NULL THEN 5
+               WHEN e.service_type_id IS NOT NULL THEN 4
+               WHEN e.service_category_id IS NOT NULL THEN 3
+               WHEN e.resource_id IS NOT NULL THEN 2
+               ELSE 1
+             END
+  ),
+  exception_layers AS (
+    SELECT eg.*,
+           row_number() OVER (PARTITION BY eg.local_date ORDER BY eg.priority) AS layer_number
+    FROM exception_groups AS eg
+  ),
+  resolved_availability AS (
+    SELECT ia.local_date,
+           0::bigint AS layer_number,
+           ia.minutes_available
+    FROM initial_availability AS ia
+
+    UNION ALL
+
+    SELECT ra.local_date,
+           el.layer_number,
+           (ra.minutes_available + el.added_minutes) - el.removed_minutes
+    FROM resolved_availability AS ra
+    JOIN exception_layers AS el
+      ON el.local_date = ra.local_date
+     AND el.layer_number = ra.layer_number + 1
+  ),
+  final_availability AS (
+    SELECT DISTINCT ON (ra.local_date)
+           ra.local_date,
+           ra.minutes_available
+    FROM resolved_availability AS ra
+    ORDER BY ra.local_date, ra.layer_number DESC
   )
   SELECT DISTINCT proposed.start_at
   FROM unnest(p_candidate_starts) AS proposed(start_at)
@@ -1071,9 +1155,9 @@ BEGIN
     )
     AND EXISTS (
       SELECT 1
-      FROM permitted_periods AS pp
-      WHERE pp.day_of_week = EXTRACT(DOW FROM (proposed.start_at AT TIME ZONE v_timezone))::integer
-        AND pp.minutes_available @> numrange(
+      FROM final_availability AS fa
+      WHERE fa.local_date = (proposed.start_at AT TIME ZONE v_timezone)::date
+        AND fa.minutes_available @> numrange(
           EXTRACT(EPOCH FROM (proposed.start_at AT TIME ZONE v_timezone)::time) / 60,
           EXTRACT(EPOCH FROM (proposed.start_at AT TIME ZONE v_timezone)::time) / 60 + v_duration_minutes,
           '[)'
@@ -1090,6 +1174,8 @@ BEGIN
   ORDER BY proposed.start_at;
 END;
 $$;
+
+-- Preserve explicit access: public callers receive only permitted timestamps.
 
 -- =====================================================================
 -- TRIGGERS

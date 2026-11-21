@@ -245,7 +245,7 @@ CREATE TABLE public.availability_exceptions (
 );
 
 COMMENT ON TABLE public.availability_exceptions IS 'Date-specific additions to or removals from normal recurring availability.';
-COMMENT ON COLUMN public.availability_exceptions.is_available IS 'False removes availability. True adds availability within business hours.';
+COMMENT ON COLUMN public.availability_exceptions.is_available IS 'False removes availability. True adds date-specific availability, including outside normal business hours.';
 COMMENT ON COLUMN public.availability_exceptions.reason IS 'Free-text reason such as Public holiday, Sick leave or Special working hours.';
 COMMENT ON COLUMN public.availability_exceptions.service_type_id IS 'Optional operational Service Type target, such as Automatic or Manual.';
 
@@ -934,7 +934,7 @@ $$;
 -- Date-specific exceptions are layered from least to most specific:
 -- Business-wide > Resource > Category > Type > Service (applied in that order).
 -- At equal specificity, unavailable wins over available for overlapping times.
--- Available exceptions may add time within business hours even without a recurring rule.
+-- Recurring availability is limited to Business Hours; timed Available exceptions may open hours outside them or normally closed days.
 -- Payment holds are intentionally not checked yet.
 CREATE OR REPLACE FUNCTION public.get_unbooked_slot_starts(
   p_service_code text,
@@ -1050,6 +1050,16 @@ BEGIN
     WHERE rr.priority = rr.highest_priority
     GROUP BY rr.day_of_week
   ),
+  business_periods AS (
+    SELECT bh.day_of_week,
+           range_agg(numrange(
+             EXTRACT(EPOCH FROM bh.start_time) / 60,
+             EXTRACT(EPOCH FROM bh.end_time) / 60,
+             '[)'
+           )) AS minutes_open
+    FROM public.business_hours AS bh
+    GROUP BY bh.day_of_week
+  ),
   proposed_dates AS (
     SELECT DISTINCT (p.start_at AT TIME ZONE v_timezone)::date AS local_date,
            EXTRACT(DOW FROM (p.start_at AT TIME ZONE v_timezone))::integer AS day_of_week
@@ -1058,9 +1068,11 @@ BEGIN
   ),
   initial_availability AS (
     SELECT pd.local_date,
-           COALESCE(pp.minutes_available, '{}'::nummultirange) AS minutes_available
+           COALESCE(pp.minutes_available, '{}'::nummultirange)
+             * COALESCE(bp.minutes_open, '{}'::nummultirange) AS minutes_available
     FROM proposed_dates AS pd
     LEFT JOIN permitted_periods AS pp ON pp.day_of_week = pd.day_of_week
+    LEFT JOIN business_periods AS bp ON bp.day_of_week = pd.day_of_week
   ),
   exception_groups AS (
     SELECT e.date AS local_date,
@@ -1076,7 +1088,9 @@ BEGIN
                COALESCE(EXTRACT(EPOCH FROM e.start_time) / 60, 0),
                COALESCE(EXTRACT(EPOCH FROM e.end_time) / 60, 1440),
                '[)'
-             )) FILTER (WHERE e.is_available IS TRUE),
+             )) FILTER (WHERE e.is_available IS TRUE
+                           AND e.start_time IS NOT NULL
+                           AND e.end_time IS NOT NULL),
              '{}'::nummultirange
            ) AS added_minutes,
            COALESCE(
@@ -1138,20 +1152,44 @@ BEGIN
     AND (proposed.start_at AT TIME ZONE v_timezone)::date
       BETWEEN (now() AT TIME ZONE v_timezone)::date
           AND (now() AT TIME ZONE v_timezone)::date + v_booking_days
-    AND EXISTS (
-      SELECT 1
-      FROM public.business_hours AS bh
-      WHERE bh.day_of_week = EXTRACT(DOW FROM (proposed.start_at AT TIME ZONE v_timezone))::integer
-        AND (proposed.start_at AT TIME ZONE v_timezone)::time >= bh.start_time
-        AND EXTRACT(EPOCH FROM (
-          bh.end_time - (proposed.start_at AT TIME ZONE v_timezone)::time
-        )) >= v_duration_minutes * 60
-        AND MOD(
-          EXTRACT(EPOCH FROM (
-            (proposed.start_at AT TIME ZONE v_timezone)::time - bh.start_time
-          ))::integer,
-          v_slot_interval_minutes * 60
-        ) = 0
+    -- Candidate starts may follow the normal Business Hours grid or the grid
+    -- anchored to a timed Available Exception. The final availability check below
+    -- still validates the entire service duration and exception precedence.
+    AND (
+      EXISTS (
+        SELECT 1
+        FROM public.business_hours AS bh
+        WHERE bh.day_of_week = EXTRACT(DOW FROM (proposed.start_at AT TIME ZONE v_timezone))::integer
+          AND (proposed.start_at AT TIME ZONE v_timezone)::time >= bh.start_time
+          AND (proposed.start_at AT TIME ZONE v_timezone)::time < bh.end_time
+          AND MOD(
+            EXTRACT(EPOCH FROM (
+              (proposed.start_at AT TIME ZONE v_timezone)::time - bh.start_time
+            ))::integer,
+            v_slot_interval_minutes * 60
+          ) = 0
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.availability_exceptions AS e
+        WHERE e.date = (proposed.start_at AT TIME ZONE v_timezone)::date
+          AND e.is_active IS TRUE
+          AND e.is_available IS TRUE
+          AND e.start_time IS NOT NULL
+          AND e.end_time IS NOT NULL
+          AND (e.resource_id IS NULL OR e.resource_id = v_resource_id)
+          AND (e.service_type_id IS NULL OR e.service_type_id = v_service_type_id)
+          AND (e.service_category_id IS NULL OR e.service_category_id = v_service_category_id)
+          AND (e.service_id IS NULL OR e.service_id = v_service_id)
+          AND (proposed.start_at AT TIME ZONE v_timezone)::time >= e.start_time
+          AND (proposed.start_at AT TIME ZONE v_timezone)::time < e.end_time
+          AND MOD(
+            EXTRACT(EPOCH FROM (
+              (proposed.start_at AT TIME ZONE v_timezone)::time - e.start_time
+            ))::integer,
+            v_slot_interval_minutes * 60
+          ) = 0
+      )
     )
     AND EXISTS (
       SELECT 1

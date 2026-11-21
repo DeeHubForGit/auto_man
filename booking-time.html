@@ -231,6 +231,7 @@
 
   <script>
     let businessHours = [];
+    let availableExceptions = [];
     let bookingSettings = null;
     let selectedService = null;
     let unbookedTimesByDate = new Map();
@@ -337,6 +338,19 @@
       unbookedTimesByDate = new Map();
       if (!selectedService) return;
 
+      // Only time windows are needed here. The SQL function applies resource/service
+      // matching and exception precedence before returning bookable times.
+      const { data: exceptionRows, error: exceptionsError } = await window.supabaseClient
+        .from('availability_exceptions')
+        .select('date,start_time,end_time')
+        .eq('is_active', true)
+        .eq('is_available', true)
+        .gte('date', formatDateKey(todayDate))
+        .lte('date', formatDateKey(maximumDate));
+
+      if (exceptionsError) throw exceptionsError;
+      availableExceptions = Array.isArray(exceptionRows) ? exceptionRows : [];
+
       const candidateStarts = [];
       const candidateDetails = new Map();
       const timeFormatter = new Intl.DateTimeFormat('en-AU', {
@@ -348,7 +362,7 @@
       for (let date = todayDate; date <= maximumDate; date = addDays(date, 1)) {
         const dateKey = formatDateKey(date);
 
-        for (const minutes of getBusinessHourCandidateTimes(date)) {
+        for (const minutes of getAvailabilityCandidateTimes(date)) {
           const timestamp = getSlotTimestamp(date, minutes, timeFormatter);
           if (timestamp === null) continue;
 
@@ -693,7 +707,7 @@
       return unbookedTimesByDate.get(formatDateKey(date)) || [];
     }
 
-    function getBusinessHourCandidateTimes(date) {
+    function getAvailabilityCandidateTimes(date) {
       const interval = Number(bookingSettings.default_slot_interval_minutes);
       const duration = Number(selectedService.duration_minutes);
       if (interval <= 0 || duration <= 0 || date < todayDate || date > maximumDate) return [];
@@ -705,15 +719,22 @@
         hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
       });
       const times = new Set();
+      const dateKey = formatDateKey(date);
 
-      for (const period of businessHours) {
-        if (Number(period.day_of_week) !== date.getDay()) continue;
+      // Candidate starts come from normal Business Hours and timed Available Exceptions.
+      // The database decides which actually survive availability rules and conflicts.
+      const periods = businessHours
+        .filter(period => Number(period.day_of_week) === date.getDay());
+      const exceptionPeriods = availableExceptions
+        .filter(exception => exception.date === dateKey && exception.start_time && exception.end_time);
 
+      for (const period of [...periods, ...exceptionPeriods]) {
         const startMinutes = timeToMinutes(period.start_time);
         const endMinutes = timeToMinutes(period.end_time);
 
-        // Slot interval controls start-time spacing. The booking buffer is applied later when checking conflicts.
-        for (let minutes = startMinutes; minutes + duration <= endMinutes; minutes += interval) {
+        // Let the database check the full duration against merged availability.
+        // A lesson can start in normal hours and end during an adjacent exception.
+        for (let minutes = startMinutes; minutes < endMinutes && minutes + duration <= 1440; minutes += interval) {
           const startTimestamp = getSlotTimestamp(date, minutes, timeFormatter);
           if (startTimestamp !== null && startTimestamp >= earliestStart) {
             times.add(minutes);

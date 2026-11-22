@@ -239,7 +239,7 @@ CREATE TABLE public.availability_exceptions (
         ((resource_id IS NOT NULL) AND (num_nonnulls(service_type_id, service_category_id, service_id) <= 1))
     ),
     CONSTRAINT availability_exceptions_time_check CHECK (
-        ((start_time IS NULL) AND (end_time IS NULL)) OR
+        ((is_available IS FALSE) AND (start_time IS NULL) AND (end_time IS NULL)) OR
         ((start_time IS NOT NULL) AND (end_time IS NOT NULL) AND (start_time < end_time))
     )
 );

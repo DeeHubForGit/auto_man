@@ -50,7 +50,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 0.75rem;
-    align-items: end;
+    align-items: start;
   }
   
   @media (max-width: 639px) {
@@ -178,7 +178,8 @@
     const serviceCategoryId = isNew ? '' : (exception.service_category_id || '');
     const serviceId = isNew ? '' : (exception.service_id || '');
     const isAvailable = isNew ? false : (exception.is_available === true);
-    const fullDay = isNew ? true : (!exception.start_time && !exception.end_time);
+    // Available exceptions must have explicit times, even for older saved records.
+    const fullDay = isNew ? true : (!isAvailable && !exception.start_time && !exception.end_time);
     const startTime = isNew ? '' : ((exception.start_time || '').substring(0, 5));
     const endTime = isNew ? '' : ((exception.end_time || '').substring(0, 5));
     const reason = isNew ? '' : (exception.reason || '');
@@ -208,6 +209,7 @@
     const showService = appliesTo === 'service';
     const showTimes = !fullDay;
     const disableAvailable = appliesTo === 'business-wide';
+    const disableFullDay = isAvailable;
 
     return `
       <div class="${cardCls}" data-exception-id="${escapeHtml(exceptionId)}">
@@ -268,16 +270,16 @@
 
           <div>
             <label class="${labelCls}">Availability</label>
-            <select class="${inputCls}" data-field="is_available"${disableAvailable ? ' disabled' : ''}>
+            <select class="${inputCls}" data-field="is_available" onchange="window.handleAvailabilityChange('${escapeHtml(exceptionId)}')"${disableAvailable ? ' disabled' : ''}>
               <option value="false"${!isAvailable ? ' selected' : ''}>Unavailable</option>
               <option value="true"${isAvailable ? ' selected' : ''}>Available</option>
             </select>
             <div class="text-xs text-red-600 mt-1 hidden" data-role="is_available-error"></div>
           </div>
 
-          <div>
+          <div data-role="full-day-field" class="${isAvailable ? 'hidden' : ''}">
             <label class="${labelCls}">
-              <input type="checkbox" class="mr-1" data-field="full_day" onchange="window.handleFullDayChange('${escapeHtml(exceptionId)}')"${fullDay ? ' checked' : ''} />
+              <input type="checkbox" class="mr-1" data-field="full_day" onchange="window.handleFullDayChange('${escapeHtml(exceptionId)}')"${fullDay ? ' checked' : ''}${disableFullDay ? ' disabled title="Full Day is only allowed for Unavailable exceptions"' : ''} />
               Full Day
             </label>
           </div>
@@ -440,27 +442,46 @@
         availabilitySelect.disabled = false;
       }
     }
+
+    // Switching to Business-wide also forces Unavailable and restores Full Day.
+    syncFullDayControls(card);
   };
 
-  window.handleFullDayChange = function(exceptionId) {
-    const card = document.querySelector(`[data-exception-id="${exceptionId}"]`);
-    if (!card) return;
-
+  // Keep the availability choice, Full Day checkbox and time fields in sync.
+  function syncFullDayControls(card) {
+    const availabilitySelect = card.querySelector('[data-field="is_available"]');
     const fullDayCheckbox = card.querySelector('[data-field="full_day"]');
+    const fullDayField = card.querySelector('[data-role="full-day-field"]');
     const startTimeField = card.querySelector('[data-role="start-time-field"]');
     const endTimeField = card.querySelector('[data-role="end-time-field"]');
     const startTimeInput = card.querySelector('[data-field="start_time"]');
     const endTimeInput = card.querySelector('[data-field="end_time"]');
 
-    if (fullDayCheckbox.checked) {
-      startTimeField.classList.add('hidden');
-      endTimeField.classList.add('hidden');
-      if (startTimeInput) startTimeInput.value = '';
-      if (endTimeInput) endTimeInput.value = '';
-    } else {
-      startTimeField.classList.remove('hidden');
-      endTimeField.classList.remove('hidden');
+    const isAvailable = availabilitySelect.value === 'true';
+    if (isAvailable) fullDayCheckbox.checked = false;
+    fullDayField.classList.toggle('hidden', isAvailable);
+    fullDayCheckbox.disabled = isAvailable;
+    fullDayCheckbox.title = isAvailable ? 'Full Day is only allowed for Unavailable exceptions' : '';
+
+    const fullDay = fullDayCheckbox.checked;
+    startTimeField.classList.toggle('hidden', fullDay);
+    endTimeField.classList.toggle('hidden', fullDay);
+    if (fullDay) {
+      startTimeInput.value = '';
+      endTimeInput.value = '';
     }
+  }
+
+  window.handleAvailabilityChange = function(exceptionId) {
+    const card = document.querySelector(`[data-exception-id="${exceptionId}"]`);
+    if (!card) return;
+    syncFullDayControls(card);
+  };
+
+  window.handleFullDayChange = function(exceptionId) {
+    const card = document.querySelector(`[data-exception-id="${exceptionId}"]`);
+    if (!card) return;
+    syncFullDayControls(card);
   };
 
   async function loadData() {
@@ -637,15 +658,21 @@
       }
     }
 
-    // Partial-day exceptions require both times
+    // Available exceptions can never be Full Day, even if the UI is bypassed.
+    if (isAvailable && fullDay) {
+      showFormError(card, 'Available exceptions require a start and end time.');
+      isValid = false;
+    }
+
+    // All timed exceptions require both times.
     if (!fullDay) {
       if (!startTime) {
-        showFieldError(card, 'start_time', 'Start time is required for partial-day exceptions');
+        showFieldError(card, 'start_time', 'Start time is required');
         if (!firstErrorField) firstErrorField = card.querySelector('[data-field="start_time"]');
         isValid = false;
       }
       if (!endTime) {
-        showFieldError(card, 'end_time', 'End time is required for partial-day exceptions');
+        showFieldError(card, 'end_time', 'End time is required');
         if (!firstErrorField) firstErrorField = card.querySelector('[data-field="end_time"]');
         isValid = false;
       }

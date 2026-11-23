@@ -94,6 +94,17 @@
       </div>
     </div>
 
+    <!-- Business Hours reference (read-only) -->
+    <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 md:p-5 mb-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="text-base font-semibold text-gray-900">Business Hours</h3>
+        <span class="text-xs text-gray-500">Reference for Availability Rules</span>
+      </div>
+      <div id="adminAvailabilityBusinessHours" class="space-y-1 text-sm text-gray-700">
+        <p>Loading…</p>
+      </div>
+    </div>
+
     <div id="availabilityRulesMsg" class="text-sm mb-3"></div>
     <div id="adminAvailabilityRulesList"></div>
   </div>
@@ -171,6 +182,64 @@
   function getDayName(dayOfWeek) {
     const day = DAYS_OF_WEEK.find(d => d.value === dayOfWeek);
     return day ? day.name : 'Unknown Day';
+  }
+
+  function formatBusinessHoursDisplayTime(timeStr) {
+    const parts = timeStr.split(':');
+    let hour = parseInt(parts[0], 10);
+    const minute = parseInt(parts[1], 10);
+    const period = hour >= 12 ? 'pm' : 'am';
+    if (hour === 0) hour = 12;
+    else if (hour > 12) hour -= 12;
+    return minute === 0 ? `${hour} ${period}` : `${hour}:${String(minute).padStart(2, '0')} ${period}`;
+  }
+
+  function renderBusinessHours(rows, error) {
+    const container = document.getElementById('adminAvailabilityBusinessHours');
+    if (!container) return;
+
+    container.textContent = '';
+    if (error) {
+      container.textContent = 'Business Hours could not be loaded. Try Refresh.';
+      return;
+    }
+    if (!rows || rows.length === 0) {
+      container.textContent = 'No Business Hours configured.';
+      return;
+    }
+
+    const periodsByDay = new Map();
+    rows.forEach(row => {
+      if (!periodsByDay.has(row.day_of_week)) periodsByDay.set(row.day_of_week, []);
+      periodsByDay.get(row.day_of_week).push(row);
+    });
+
+    let openDays = 0;
+    [1, 2, 3, 4, 5, 6, 0].forEach(dayOfWeek => {
+      const periods = (periodsByDay.get(dayOfWeek) || [])
+        .sort((a, b) => a.start_time.localeCompare(b.start_time));
+      if (periods.length === 0) return;
+      openDays++;
+
+      const hours = periods.map(p =>
+        `${formatBusinessHoursDisplayTime(p.start_time)}–${formatBusinessHoursDisplayTime(p.end_time)}`
+      ).join(', ');
+
+      const line = document.createElement('p');
+      const day = document.createElement('span');
+      day.className = 'font-semibold text-gray-900';
+      day.textContent = `${getDayName(dayOfWeek)}: `;
+      line.appendChild(day);
+      line.appendChild(document.createTextNode(hours));
+      container.appendChild(line);
+    });
+
+    if (openDays < 7) {
+      const note = document.createElement('p');
+      note.className = 'text-xs text-gray-500 pt-1';
+      note.textContent = 'All other days are closed.';
+      container.appendChild(note);
+    }
   }
 
   function renderRuleCard(rule, isNew = false) {
@@ -385,13 +454,16 @@
     setRulesMsg('Loading…', 'text-gray-600');
 
     try {
-      const [rulesRes, resourcesRes, typesRes, categoriesRes, servicesRes] = await Promise.all([
+      const [rulesRes, resourcesRes, typesRes, categoriesRes, servicesRes, businessHoursRes] = await Promise.all([
         window.supabaseClient.from('availability').select('*').order('day_of_week').order('start_time'),
         window.supabaseClient.from('resource').select('*').order('name'),
         window.supabaseClient.from('service_type').select('*').eq('is_active', true).order('sort_order').order('name'),
         window.supabaseClient.from('service_category').select('*').eq('is_active', true).order('name'),
-        window.supabaseClient.from('service').select('*').eq('is_active', true).order('name')
+        window.supabaseClient.from('service').select('*').eq('is_active', true).order('name'),
+        window.supabaseClient.from('business_hours').select('day_of_week, start_time, end_time').order('day_of_week').order('start_time')
       ]);
+
+      renderBusinessHours(businessHoursRes.data, businessHoursRes.error);
 
       if (rulesRes.error) throw rulesRes.error;
       if (resourcesRes.error) throw resourcesRes.error;

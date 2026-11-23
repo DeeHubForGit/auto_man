@@ -1068,7 +1068,7 @@ BEGIN
   ),
   initial_availability AS (
     SELECT pd.local_date,
-           COALESCE(pp.minutes_available, '{}'::nummultirange)
+           COALESCE(pp.minutes_available, bp.minutes_open, '{}'::nummultirange)
              * COALESCE(bp.minutes_open, '{}'::nummultirange) AS minutes_available
     FROM proposed_dates AS pd
     LEFT JOIN permitted_periods AS pp ON pp.day_of_week = pd.day_of_week

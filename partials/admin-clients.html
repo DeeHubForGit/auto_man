@@ -454,6 +454,57 @@
     }
   }
 
+  // Reuse the address checks already used by the Admin Calendar booking form.
+  // This is optional client-level information. An entered address must be valid.
+  function setUsualPickupErrorForCard(cardEl, message) {
+    const input = cardEl?.querySelector('[data-field="usual_pickup_location"]');
+    const help = cardEl?.querySelector('[data-role="usual-pickup-help"]');
+    if (!input || !help) return;
+    if (message) {
+      input.style.setProperty('border-color', 'var(--danger-red)', 'important');
+      help.textContent = message;
+      help.classList.remove('hidden');
+    } else {
+      input.style.removeProperty('border-color');
+      help.textContent = '';
+      help.classList.add('hidden');
+    }
+  }
+
+  function hideUsualPickupSuggestion(cardEl) {
+    const button = cardEl?.querySelector('[data-role="usual-pickup-suggestion"]');
+    if (button) button.classList.add('hidden');
+  }
+
+  function showUsualPickupSuggestion(cardEl, suggestion) {
+    const button = cardEl?.querySelector('[data-role="usual-pickup-suggestion"]');
+    const text = cardEl?.querySelector('[data-role="usual-pickup-suggestion-text"]');
+    if (!button || !text || !suggestion) return;
+    text.textContent = suggestion;
+    button.classList.remove('hidden');
+  }
+
+  function validateUsualPickupFormat(cardEl) {
+    const input = cardEl?.querySelector('[data-field="usual_pickup_location"]');
+    if (!input) return true;
+    const address = input.value.trim();
+    if (!address || address.toLowerCase() === 'none') {
+      setUsualPickupErrorForCard(cardEl, '');
+      return true;
+    }
+    const validate = window.Validation?.isProbablyValidAuAddress;
+    if (typeof validate !== 'function') {
+      setUsualPickupErrorForCard(cardEl, 'Address validation is unavailable. Please refresh and try again.');
+      return false;
+    }
+    if (!validate(address)) {
+      setUsualPickupErrorForCard(cardEl, 'Please enter a valid street address including a number and street name.');
+      return false;
+    }
+    setUsualPickupErrorForCard(cardEl, '');
+    return true;
+  }
+
   function updateEmergencyPhoneUIForCard(cardEl) {
     if (!cardEl) return;
 
@@ -771,6 +822,16 @@ function renderClientCard(c, options = {}) {
             </div>
 
             <div class="mt-3">
+              <label class="${labelCls}">Usual Pickup Address</label>
+              <input class="${inputCls}" data-field="usual_pickup_location" value="${escapeHtml(safeText(c.usual_pickup_location))}" placeholder="Enter usual pickup address" />
+              <div class="text-xs text-red-600 mt-1 hidden" data-role="usual-pickup-help"></div>
+              <button type="button" class="hidden mt-2 w-full border border-blue-400 bg-blue-50 text-blue-900 rounded-lg px-3 py-2 text-left text-sm" data-role="usual-pickup-suggestion">
+                <span class="font-semibold">Suggested address (click to use):</span>
+                <span data-role="usual-pickup-suggestion-text"></span>
+              </button>
+            </div>
+
+            <div class="mt-3">
               <label class="${labelCls}">License / Permit Number${intakePillLicence}
               </label>
               <input class="${inputCls}" data-field="learner_permit_number" value="${escapeHtml(safeText(c.learner_permit_number))}" />
@@ -880,6 +941,7 @@ function renderClientCard(c, options = {}) {
         first_name: '',
         last_name: '',
         mobile: '',
+        usual_pickup_location: '',
         learner_permit_number: '',
         emergency_contact_name: '',
         emergency_contact_phone: '',
@@ -935,7 +997,7 @@ function renderClientCard(c, options = {}) {
     try {
       const { data, error } = await window.supabaseClient
         .from('client')
-        .select('id,email,first_name,last_name,mobile,created_at,updated_at,is_admin,intake_completed,is_test,is_anxious_nervous,is_beginner,is_senior,learner_permit_number,emergency_contact_name,emergency_contact_phone,medical_conditions,learning_needs_other,notes')
+        .select('id,email,first_name,last_name,mobile,created_at,updated_at,is_admin,intake_completed,is_test,is_anxious_nervous,is_beginner,is_senior,learner_permit_number,usual_pickup_location,emergency_contact_name,emergency_contact_phone,medical_conditions,learning_needs_other,notes')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -994,6 +1056,24 @@ function renderClientCard(c, options = {}) {
     const list = document.getElementById('adminClientsList');
     if (list && !list.dataset.bound) {
       list.dataset.bound = '1';
+      list.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-role="usual-pickup-suggestion"]');
+        if (!button) return;
+        const card = button.closest('.client-card');
+        const input = card?.querySelector('[data-field="usual_pickup_location"]');
+        const text = button.querySelector('[data-role="usual-pickup-suggestion-text"]');
+        if (!input || !text?.textContent) return;
+        input.value = text.textContent;
+        setUsualPickupErrorForCard(card, '');
+        hideUsualPickupSuggestion(card);
+      }, true); // Capture suggestion clicks before the details panel stops propagation.
+
+      list.addEventListener('focusout', (e) => {
+        if (e.target?.getAttribute('data-field') === 'usual_pickup_location') {
+          validateUsualPickupFormat(e.target.closest('.client-card'));
+        }
+      });
+
       list.addEventListener('input', (e) => {
         const target = e.target;
         if (!target) return;
@@ -1016,6 +1096,10 @@ function renderClientCard(c, options = {}) {
         if (field === 'mobile') {
           updateMobileUIForCard(card);
           updateMobileSummaryForCard(card);
+        }
+        if (field === 'usual_pickup_location') {
+          setUsualPickupErrorForCard(card, '');
+          hideUsualPickupSuggestion(card);
         }
         if (field === 'emergency_contact_phone') {
           updateEmergencyPhoneUIForCard(card);
@@ -1329,13 +1413,22 @@ function renderClientCard(c, options = {}) {
       return;
     }
 
+    // Check the optional usual pickup address before writing any client changes.
+    if (!validateUsualPickupFormat(card)) {
+      getEl('usual_pickup_location')?.focus();
+      return;
+    }
+
     const otherEnabled = getChecked('learning_other_enabled');
     const otherText = otherEnabled ? getValue('learning_needs_other').trim() : '';
+    const usualPickupRaw = getValue('usual_pickup_location').trim();
+    const usualPickupValue = usualPickupRaw.toLowerCase() === 'none' ? '' : usualPickupRaw;
 
     const payload = {
       first_name: getValue('first_name').trim(),
       last_name: getValue('last_name').trim(),
       mobile: mobileRaw.trim(),
+      usual_pickup_location: usualPickupValue || null,
       learner_permit_number: getValue('learner_permit_number').trim(),
       emergency_contact_name: getValue('emergency_contact_name').trim(),
       emergency_contact_phone: getValue('emergency_contact_phone').trim(),
@@ -1360,6 +1453,43 @@ function renderClientCard(c, options = {}) {
       }
 
       let newClientId = clientId;
+      let addressValidationUnavailable = false;
+      const restoreSaveButton = () => {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = isNewClient ? 'Create Client' : 'Save';
+        }
+      };
+
+      if (usualPickupValue) {
+        if (typeof window.Validation?.validateAuAddressAsync !== 'function') {
+          setUsualPickupErrorForCard(card, 'Address validation is unavailable. Please refresh and try again.');
+          getEl('usual_pickup_location')?.focus();
+          restoreSaveButton();
+          return;
+        }
+
+        const result = await window.Validation.validateAuAddressAsync(usualPickupValue);
+        if (result?.formatted) {
+          showUsualPickupSuggestion(card, result.formatted);
+        } else {
+          hideUsualPickupSuggestion(card);
+        }
+
+        addressValidationUnavailable =
+          window.Validation?.isGoogleValidationUnavailable?.(result?.meta) === true ||
+          result?.meta?.mode === 'fallback';
+
+        if (!result?.valid && !addressValidationUnavailable) {
+          const issue = result?.meta?.issue || result?.reason;
+          const message = window.Validation?.getPickupLocationIssueMessage?.(issue)
+            || 'Please provide a valid pickup address.';
+          setUsualPickupErrorForCard(card, message);
+          getEl('usual_pickup_location')?.focus();
+          restoreSaveButton();
+          return;
+        }
+      }
 
       if (isNewClient) {
         // Insert new client
@@ -1377,7 +1507,12 @@ function renderClientCard(c, options = {}) {
           saveBtn.disabled = true;
         }
 
-        setClientsMsg('Client created successfully!', 'text-green-600');
+        setClientsMsg(
+          addressValidationUnavailable
+            ? 'Client created. Pickup address could not be verified. Please check it manually.'
+            : 'Client created successfully!',
+          addressValidationUnavailable ? 'text-orange-600' : 'text-green-600'
+        );
 
         // Reload clients and expand the new client
         setTimeout(async () => {
@@ -1406,6 +1541,9 @@ function renderClientCard(c, options = {}) {
         if (saveBtn) {
           saveBtn.textContent = 'Saved';
           saveBtn.disabled = true;
+        }
+        if (addressValidationUnavailable) {
+          setClientsMsg('Saved. Pickup address could not be verified. Please check it manually.', 'text-orange-600');
         }
 
         setTimeout(() => {

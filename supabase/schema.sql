@@ -51,6 +51,7 @@ CREATE TABLE public.client (
     learner_permit_number text,
     date_of_birth date,
     address text,
+    usual_pickup_location text,
     emergency_contact_name text,
     emergency_contact_phone text,
     medical_conditions text,
@@ -69,6 +70,7 @@ CREATE TABLE public.client (
     CONSTRAINT intake_step_range CHECK ((intake_step >= 1) AND (intake_step <= 3))
 );
 
+COMMENT ON COLUMN public.client.usual_pickup_location IS 'Optional usual lesson pickup address. Booking pickup locations may differ.';
 COMMENT ON COLUMN public.client.intake_completed IS 'Tracks whether client has completed the intake form (permit/licence AND medical conditions)';
 COMMENT ON COLUMN public.client.intake_step IS 'Current step in intake form (1-3). Allows resuming intake across devices.';
 COMMENT ON COLUMN public.client.is_test IS 'Marks this client as a test client for testing purposes. Test bookings will not trigger SMS/email notifications.';

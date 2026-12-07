@@ -22,6 +22,7 @@
 
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="assets/config.js"></script>
+  <script src="assets/js/validation.js"></script>
   <script src="assets/render-helpers.js"></script>
   <script src="assets/include.js" defer></script>
   <link href="assets/theme.css" rel="stylesheet">
@@ -213,12 +214,80 @@
           </div>
         </div>
 
-        <!-- Timeslots based on booking settings, recurring availability and existing booking conflicts -->
-        <div class="rounded-2xl border border-slate-700 bg-slate-800/50 p-6 min-h-[220px]">
+        <!-- Right column: available times and booking details -->
+        <div class="flex flex-col gap-6 min-w-0">
+          <!-- Timeslots based on booking settings, recurring availability and existing booking conflicts -->
+          <div id="booking-times-panel" class="rounded-2xl border border-slate-700 bg-slate-800/50 p-6 min-h-[220px]">
           <h2 class="text-xl font-semibold mb-3">Available Times</h2>
           <p id="date-selection-message" class="text-slate-300">Choose a date on the calendar to view available times.</p>
           <div id="timeslot-buttons" class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-4"></div>
           <p id="timeslot-preview-note" class="hidden mt-3 text-sm text-slate-400">Preview only. Business hours, minimum notice, booking window, slot interval, service duration, recurring availability rules, availability exceptions, existing bookings and booking buffer are checked. Payment holds are not checked yet.</p>
+          <div id="booking-account-choice" class="hidden mt-5 border-t border-slate-600 pt-4" aria-live="polite">
+            <p id="booking-chosen-time" class="font-semibold mb-2"></p>
+            <p id="booking-account-status" class="text-sm text-slate-300 mb-3"></p>
+            <div id="booking-account-options" class="hidden flex flex-wrap gap-3">
+              <button id="booking-login" type="button" class="btn btn-primary">Log in</button>
+              <button id="booking-guest" type="button" class="btn btn-primary-light">Continue as guest</button>
+            </div>
+            <button id="booking-resume" type="button" class="btn btn-primary hidden">Continue with selected time</button>
+          </div>
+          </div>
+
+          <!-- Shared booking details for guests and authenticated clients. Preview only. -->
+          <div id="booking-details-panel" class="hidden rounded-2xl border border-slate-700 bg-slate-800/50 p-5 sm:p-6" aria-labelledby="booking-details-heading">
+            <h2 id="booking-details-heading" class="text-xl font-semibold mb-2">Booking Details</h2>
+            <p id="booking-details-summary" class="text-sm text-slate-200 mb-2"></p>
+            <p id="booking-details-mode" class="text-sm text-slate-400 mb-5"></p>
+
+            <form id="booking-details-form" novalidate>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label for="booking-first-name" class="block text-sm font-medium mb-1">First Name <span aria-hidden="true">*</span></label>
+                  <input id="booking-first-name" name="firstName" type="text" autocomplete="given-name" maxlength="100" required
+                    class="w-full rounded-lg bg-white text-gray-900 border border-gray-300 p-2.5" />
+                  <p id="booking-first-name-error" class="hidden text-sm text-red-400 mt-1"></p>
+                </div>
+                <div>
+                  <label for="booking-last-name" class="block text-sm font-medium mb-1">Last Name <span aria-hidden="true">*</span></label>
+                  <input id="booking-last-name" name="lastName" type="text" autocomplete="family-name" maxlength="100" required
+                    class="w-full rounded-lg bg-white text-gray-900 border border-gray-300 p-2.5" />
+                  <p id="booking-last-name-error" class="hidden text-sm text-red-400 mt-1"></p>
+                </div>
+              </div>
+
+              <div class="mt-4">
+                <label for="booking-email" class="block text-sm font-medium mb-1">Email Address <span aria-hidden="true">*</span></label>
+                <input id="booking-email" name="email" type="email" autocomplete="email" maxlength="254" required
+                  class="w-full rounded-lg bg-white text-gray-900 border border-gray-300 p-2.5" />
+                <p id="booking-email-error" class="hidden text-sm text-red-400 mt-1"></p>
+              </div>
+
+              <div class="mt-4">
+                <label for="booking-mobile" class="block text-sm font-medium mb-1">Mobile Number <span aria-hidden="true">*</span></label>
+                <input id="booking-mobile" name="mobile" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" required placeholder="e.g. 0412 345 678"
+                  class="w-full rounded-lg bg-white text-gray-900 border border-gray-300 p-2.5" />
+                <p id="booking-mobile-error" class="hidden text-sm text-red-400 mt-1"></p>
+              </div>
+
+              <div class="mt-4">
+                <label for="booking-pickup-address" class="block text-sm font-medium mb-1">Pickup Address <span aria-hidden="true">*</span></label>
+                <input id="booking-pickup-address" name="pickupAddress" type="text" autocomplete="street-address" maxlength="300" required placeholder="e.g. 123 Main St, Geelong VIC 3220"
+                  class="w-full rounded-lg bg-white text-gray-900 border border-gray-300 p-2.5" />
+                <p id="booking-pickup-address-error" class="hidden text-sm text-red-400 mt-1"></p>
+                <button id="booking-pickup-suggestion" type="button" class="hidden mt-2 w-full rounded-md border border-blue-300 bg-blue-50 px-3 py-2 text-left text-sm text-blue-900 hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-blue-400">
+                  <span class="font-semibold">Suggested address (click to use):</span>
+                  <span id="booking-pickup-suggestion-text"></span>
+                </button>
+              </div>
+
+              <p id="booking-details-status" class="hidden mt-4 text-sm" role="status" aria-live="polite"></p>
+              <div class="flex flex-wrap justify-end gap-3 mt-6">
+                <button id="booking-back-to-timeslots" type="button" class="btn btn-primary-light">Back to Timeslots</button>
+                <button id="booking-details-continue" type="submit" class="btn btn-primary">Check Details</button>
+              </div>
+              <p class="text-xs text-slate-400 mt-4">Preview only. No booking will be created and no payment will be taken.</p>
+            </form>
+          </div>
         </div>
       </div>
 
@@ -239,10 +308,18 @@
     let currentMonthDate = null;
     let todayDate = null;
     let maximumDate = null;
+    let selectedBookingDateKey = null;
+    let selectedBookingMinutes = null;
+    let bookingAccountCheckId = 0;
+    let bookingFlowMode = null; // 'guest' or 'client'
+    let bookingClientProfile = null;
+    let bookingDetailsDraft = null; // In-memory only; never stored in a URL or browser storage.
 
     document.addEventListener('DOMContentLoaded', async function () {
       renderLegend();
       wireCalendarButtons();
+      wireBookingAccountButtons();
+      wireBookingDetailsForm();
 
       await waitForSupabaseClient();
 
@@ -257,6 +334,7 @@
         await loadUnbookedTimeslots();
         selectNextAvailableDate();
         renderCalendar();
+        restoreSelectedBookingTime();
       } catch (error) {
         console.error('[booking-time] Failed to initialise:', error);
         const message = document.getElementById('date-selection-message');
@@ -679,6 +757,7 @@
 
       container.replaceChildren();
       note.classList.add('hidden');
+      clearBookingAccountChoice();
 
       if (!selectedService || Number(selectedService.duration_minutes) <= 0) {
         message.textContent = 'Choose a valid service before viewing times.';
@@ -699,6 +778,10 @@
         button.type = 'button';
         button.className = 'btn btn-primary';
         button.textContent = formatSlotTime(minutes);
+        button.dataset.dateKey = formatDateKey(date);
+        button.dataset.minutes = String(minutes);
+        button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', selectBookingTime);
         container.appendChild(button);
       }
     }
@@ -777,6 +860,383 @@
       if (message) message.textContent = 'Choose a date on the calendar to view available times.';
       if (container) container.replaceChildren();
       if (note) note.classList.add('hidden');
+      clearBookingAccountChoice();
+    }
+
+    function wireBookingAccountButtons() {
+      document.getElementById('booking-login')?.addEventListener('click', goToLoginForBooking);
+      document.getElementById('booking-guest')?.addEventListener('click', continueBookingAsGuest);
+    }
+
+    function clearBookingAccountChoice() {
+      bookingAccountCheckId++;
+      selectedBookingDateKey = null;
+      selectedBookingMinutes = null;
+
+      const panel = document.getElementById('booking-account-choice');
+      const options = document.getElementById('booking-account-options');
+      saveBookingDetailsDraft();
+      document.getElementById('booking-details-panel')?.classList.add('hidden');
+      document.getElementById('booking-times-panel')?.classList.remove('hidden');
+      document.getElementById('booking-resume')?.classList.add('hidden');
+      if (panel) panel.classList.add('hidden');
+      if (options) options.classList.add('hidden');
+    }
+
+    function selectBookingTime(event) {
+      const button = event.currentTarget;
+      const dateKey = button.dataset.dateKey;
+      const minutes = Number(button.dataset.minutes);
+      if (!dateKey || !Number.isInteger(minutes)) return;
+      selectBookingTimeByValue(dateKey, minutes);
+    }
+
+    function selectBookingTimeByValue(dateKey, minutes) {
+      const available = unbookedTimesByDate.get(dateKey) || [];
+      if (!available.includes(minutes)) return;
+
+      selectedBookingDateKey = dateKey;
+      selectedBookingMinutes = minutes;
+
+      const container = document.getElementById('timeslot-buttons');
+      for (const button of container.querySelectorAll('button')) {
+        const isSelected = button.dataset.dateKey === dateKey && Number(button.dataset.minutes) === minutes;
+        button.setAttribute('aria-pressed', String(isSelected));
+        button.classList.toggle('ring-2', isSelected);
+        button.classList.toggle('ring-white', isSelected);
+      }
+
+      const year = Number(dateKey.slice(0, 4));
+      const month = Number(dateKey.slice(5, 7)) - 1;
+      const day = Number(dateKey.slice(8, 10));
+      const chosenDate = new Date(year, month, day, 12, 0, 0);
+      const panel = document.getElementById('booking-account-choice');
+      const label = document.getElementById('booking-chosen-time');
+      const status = document.getElementById('booking-account-status');
+      const options = document.getElementById('booking-account-options');
+
+      saveBookingDetailsDraft();
+      document.getElementById('booking-details-panel')?.classList.add('hidden');
+      document.getElementById('booking-times-panel')?.classList.remove('hidden');
+      document.getElementById('booking-resume')?.classList.add('hidden');
+      label.textContent = `${formatDateForDisplay(chosenDate)} at ${formatSlotTime(minutes)}`;
+      status.textContent = 'Checking your login...';
+      options.classList.add('hidden');
+      panel.classList.remove('hidden');
+      panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      checkBookingAccount();
+    }
+
+    async function checkBookingAccount() {
+      const checkId = ++bookingAccountCheckId;
+      const status = document.getElementById('booking-account-status');
+      const options = document.getElementById('booking-account-options');
+
+      try {
+        // A session alone does not verify a user's identity. Verify it with getUser.
+        const { data: sessionData, error: sessionError } = await window.supabaseClient.auth.getSession();
+        if (sessionError) throw sessionError;
+
+        if (!sessionData?.session?.user) {
+          if (checkId !== bookingAccountCheckId) return;
+          status.textContent = 'You can log in to use your saved client details or continue without an account.';
+          options.classList.remove('hidden');
+          return;
+        }
+
+        const { data: userData, error: userError } = await window.supabaseClient.auth.getUser();
+        if (userError || !userData?.user?.email) throw userError || new Error('Unable to verify account');
+
+        const { data: client, error: clientError } = await window.supabaseClient
+          .from('client')
+          .select('id,first_name,last_name,email,mobile,usual_pickup_location,is_admin')
+          .eq('email', userData.user.email)
+          .maybeSingle();
+        if (clientError) throw clientError;
+        if (checkId !== bookingAccountCheckId) return;
+
+        if (client && client.is_admin !== true) {
+          const greeting = client.first_name ? `Welcome back, ${client.first_name}.` : 'Welcome back.';
+          status.textContent = `${greeting} Your saved details are ready below.`;
+          options.classList.add('hidden');
+          openBookingDetails('client', client);
+        } else {
+          status.textContent = client?.is_admin === true
+            ? 'You are signed in as an administrator. Admin details will not be used for this booking. Log in with a client account or continue as guest.'
+            : 'No client profile was found for this login. You can log in with another account or continue as guest.';
+          options.classList.remove('hidden');
+        }
+      } catch (error) {
+        console.error('[booking-time] Account check failed:', error);
+        if (checkId !== bookingAccountCheckId) return;
+        status.textContent = 'Unable to check your account right now. Please select the timeslot again to retry.';
+        options.classList.add('hidden');
+      }
+    }
+
+    function goToLoginForBooking() {
+      if (!selectedBookingDateKey || selectedBookingMinutes === null) return;
+
+      // The existing login page supports the next parameter on successful sign-in.
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set('booking_date', selectedBookingDateKey);
+      nextUrl.searchParams.set('booking_time', String(selectedBookingMinutes));
+      const returnPath = nextUrl.pathname + nextUrl.search;
+      window.location.assign(`login.html?next=${encodeURIComponent(returnPath)}`);
+    }
+
+    function continueBookingAsGuest() {
+      if (!selectedBookingDateKey || selectedBookingMinutes === null) return;
+
+      document.getElementById('booking-account-status').textContent =
+        'Continuing as guest. Enter your contact information below.';
+      document.getElementById('booking-account-options').classList.add('hidden');
+      openBookingDetails('guest', null);
+    }
+
+
+    const BOOKING_FIELD_IDS = [
+      'booking-first-name', 'booking-last-name', 'booking-email',
+      'booking-mobile', 'booking-pickup-address'
+    ];
+
+    function saveBookingDetailsDraft() {
+      const panel = document.getElementById('booking-details-panel');
+      if (!panel || panel.classList.contains('hidden') || !bookingFlowMode) return;
+      const values = {};
+      for (const id of BOOKING_FIELD_IDS) {
+        values[id] = document.getElementById(id)?.value || '';
+      }
+      bookingDetailsDraft = {
+        mode: bookingFlowMode,
+        clientId: bookingClientProfile?.id || null,
+        values
+      };
+    }
+
+    function showBookingFieldError(id, message) {
+      const input = document.getElementById(id);
+      const error = document.getElementById(`${id}-error`);
+      if (!input || !error) return;
+      error.textContent = message;
+      error.classList.remove('hidden');
+      input.setAttribute('aria-invalid', 'true');
+      input.classList.add('border-red-500');
+    }
+
+    function clearBookingFieldError(id) {
+      const input = document.getElementById(id);
+      const error = document.getElementById(`${id}-error`);
+      if (!input || !error) return;
+      error.textContent = '';
+      error.classList.add('hidden');
+      input.removeAttribute('aria-invalid');
+      input.classList.remove('border-red-500');
+    }
+
+    function hideBookingPickupSuggestion() {
+      document.getElementById('booking-pickup-suggestion')?.classList.add('hidden');
+    }
+
+    function showBookingDetailsStatus(message, isWarning = false) {
+      const status = document.getElementById('booking-details-status');
+      if (!status) return;
+      status.textContent = message;
+      status.classList.remove('hidden', 'text-amber-300', 'text-green-300');
+      status.classList.add(isWarning ? 'text-amber-300' : 'text-green-300');
+    }
+
+    function openBookingDetails(mode, client) {
+      if (!selectedBookingDateKey || selectedBookingMinutes === null) return;
+      saveBookingDetailsDraft();
+      bookingFlowMode = mode;
+      bookingClientProfile = mode === 'client' ? client : null;
+
+      const matchingDraft = bookingDetailsDraft?.mode === mode &&
+        (mode === 'guest' || bookingDetailsDraft.clientId === client?.id);
+      const draft = matchingDraft ? bookingDetailsDraft.values : {};
+      const fields = {
+        'booking-first-name': mode === 'client' ? (client.first_name || '') : (draft['booking-first-name'] || ''),
+        'booking-last-name': mode === 'client' ? (client.last_name || '') : (draft['booking-last-name'] || ''),
+        'booking-email': mode === 'client' ? (client.email || '') : (draft['booking-email'] || ''),
+        'booking-mobile': draft['booking-mobile'] ?? (mode === 'client' ? (client.mobile || '') : ''),
+        'booking-pickup-address': draft['booking-pickup-address'] ?? (mode === 'client' ? (client.usual_pickup_location || '') : '')
+      };
+
+      for (const id of BOOKING_FIELD_IDS) {
+        const input = document.getElementById(id);
+        input.value = fields[id];
+        input.readOnly = mode === 'client' && ['booking-first-name', 'booking-last-name', 'booking-email'].includes(id);
+        input.classList.toggle('bg-slate-200', input.readOnly);
+        input.classList.toggle('text-slate-600', input.readOnly);
+        clearBookingFieldError(id);
+      }
+
+      const selectedDate = new Date(
+        Number(selectedBookingDateKey.slice(0, 4)),
+        Number(selectedBookingDateKey.slice(5, 7)) - 1,
+        Number(selectedBookingDateKey.slice(8, 10)), 12
+      );
+      const endMinutes = selectedBookingMinutes + Number(selectedService.duration_minutes);
+      document.getElementById('booking-details-summary').textContent =
+        `${selectedService.name} — ${formatDateForDisplay(selectedDate)}, ${formatSlotTime(selectedBookingMinutes)} – ${formatSlotTime(endMinutes)}`;
+      document.getElementById('booking-details-mode').textContent = mode === 'client'
+        ? 'Your name and email come from your client account. Mobile and pickup address can be changed for this booking.'
+        : 'Guest booking: please enter your details. You do not need to create an account.';
+      document.getElementById('booking-details-status').classList.add('hidden');
+      hideBookingPickupSuggestion();
+      document.getElementById('booking-resume')?.classList.add('hidden');
+
+      const panel = document.getElementById('booking-details-panel');
+      document.getElementById('booking-times-panel')?.classList.add('hidden');
+      panel.classList.remove('hidden');
+      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+
+    function backToBookingTimeslots() {
+      saveBookingDetailsDraft();
+      document.getElementById('booking-details-panel')?.classList.add('hidden');
+      document.getElementById('booking-times-panel')?.classList.remove('hidden');
+      const status = document.getElementById('booking-account-status');
+      if (status) status.textContent = 'Choose another time above or continue with your selected time.';
+      document.getElementById('booking-resume')?.classList.remove('hidden');
+      const container = document.getElementById('timeslot-buttons');
+      container?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    function resumeBookingDetails() {
+      if (bookingFlowMode === 'client' && bookingClientProfile) {
+        openBookingDetails('client', bookingClientProfile);
+      } else if (bookingFlowMode === 'guest') {
+        openBookingDetails('guest', null);
+      }
+    }
+
+    async function checkBookingDetails(event) {
+      event.preventDefault();
+      if (!bookingFlowMode || !selectedBookingDateKey || selectedBookingMinutes === null) return;
+
+      for (const id of BOOKING_FIELD_IDS) clearBookingFieldError(id);
+      hideBookingPickupSuggestion();
+      const status = document.getElementById('booking-details-status');
+      status.classList.add('hidden');
+
+      const name = document.getElementById('booking-first-name').value.trim();
+      const surname = document.getElementById('booking-last-name').value.trim();
+      const email = document.getElementById('booking-email').value.trim();
+      const mobile = document.getElementById('booking-mobile').value.trim();
+      const address = document.getElementById('booking-pickup-address').value.trim();
+      const validation = window.Validation;
+      let firstInvalid = null;
+      function markInvalid(id, message) {
+        showBookingFieldError(id, message);
+        if (!firstInvalid) firstInvalid = id;
+      }
+
+      if (!name) markInvalid('booking-first-name', 'First name is required.');
+      if (!surname) markInvalid('booking-last-name', 'Last name is required.');
+      if (!email || !(validation?.isValidEmail?.(email) ?? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+        markInvalid('booking-email', 'Enter a valid email address.');
+      }
+      if (!mobile || !(validation?.isValidAuMobile?.(mobile) ?? false)) {
+        markInvalid('booking-mobile', 'Enter a valid Australian mobile number.');
+      }
+      if (!address || address.toLowerCase() === 'none' || !(validation?.isProbablyValidAuAddress?.(address) ?? false)) {
+        markInvalid('booking-pickup-address', 'Enter a valid street address including a number and street name.');
+      }
+      if (!validation?.validateAuAddressAsync) {
+        showBookingDetailsStatus('Address validation is unavailable. Please refresh and try again.', true);
+        return;
+      }
+      if (firstInvalid) {
+        document.getElementById(firstInvalid)?.focus();
+        return;
+      }
+
+      const button = document.getElementById('booking-details-continue');
+      button.disabled = true;
+      button.textContent = 'Checking...';
+      try {
+        const result = await validation.validateAuAddressAsync(address);
+        if (result?.formatted && result.formatted.trim() !== address.trim()) {
+          document.getElementById('booking-pickup-suggestion-text').textContent = result.formatted;
+          document.getElementById('booking-pickup-suggestion').classList.remove('hidden');
+        }
+        const unavailable = validation.isGoogleValidationUnavailable?.(result?.meta) === true ||
+          result?.meta?.mode === 'fallback';
+        if (!result?.valid && !unavailable) {
+          const issue = result?.meta?.issue || result?.reason;
+          const msg = validation.getPickupLocationIssueMessage?.(issue) || 'Please provide a valid pickup address.';
+          markInvalid('booking-pickup-address', msg);
+          document.getElementById('booking-pickup-address')?.focus();
+          return;
+        }
+        if (unavailable) {
+          showBookingDetailsStatus('Details checked, but Google address validation is unavailable. The pickup address must be checked before confirmation. No booking has been made.', true);
+        } else {
+          showBookingDetailsStatus('Details checked. This is a preview only: no booking has been created and no payment has been taken.');
+        }
+      } catch (error) {
+        console.error('[booking-time] Failed to check pickup address:', error);
+        showBookingDetailsStatus('Unable to check the pickup address right now. No booking has been made.', true);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Check Details';
+      }
+    }
+
+    function wireBookingDetailsForm() {
+      document.getElementById('booking-details-form')?.addEventListener('submit', checkBookingDetails);
+      document.getElementById('booking-back-to-timeslots')?.addEventListener('click', backToBookingTimeslots);
+      document.getElementById('booking-resume')?.addEventListener('click', resumeBookingDetails);
+      document.getElementById('booking-pickup-suggestion')?.addEventListener('click', () => {
+        const suggested = document.getElementById('booking-pickup-suggestion-text')?.textContent || '';
+        if (!suggested) return;
+        document.getElementById('booking-pickup-address').value = suggested;
+        clearBookingFieldError('booking-pickup-address');
+        hideBookingPickupSuggestion();
+        document.getElementById('booking-details-status')?.classList.add('hidden');
+      });
+      for (const id of BOOKING_FIELD_IDS) {
+        document.getElementById(id)?.addEventListener('input', () => {
+          clearBookingFieldError(id);
+          document.getElementById('booking-details-status')?.classList.add('hidden');
+          if (id === 'booking-pickup-address') hideBookingPickupSuggestion();
+        });
+      }
+    }
+
+    function restoreSelectedBookingTime() {
+      const params = new URLSearchParams(window.location.search);
+      const dateKey = params.get('booking_date');
+      const minutesText = params.get('booking_time');
+      if (!dateKey || minutesText === null) return;
+
+      // Remove the return parameters so refreshing does not restart the selection.
+      params.delete('booking_date');
+      params.delete('booking_time');
+      const query = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : ''));
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !/^\d+$/.test(minutesText)) return;
+      const minutes = Number(minutesText);
+      const available = unbookedTimesByDate.get(dateKey) || [];
+      if (!available.includes(minutes)) {
+        showError('The selected time is no longer available. Please choose another.');
+        return;
+      }
+
+      const year = Number(dateKey.slice(0, 4));
+      const month = Number(dateKey.slice(5, 7)) - 1;
+      const day = Number(dateKey.slice(8, 10));
+      const date = new Date(year, month, day, 12, 0, 0);
+      if (formatDateKey(date) !== dateKey) return;
+
+      selectedDateKey = dateKey;
+      currentMonthDate = new Date(year, month, 1, 12, 0, 0);
+      renderCalendar();
+      renderTimeslots(date);
+      selectBookingTimeByValue(dateKey, minutes);
     }
 
     function showError(message) {

@@ -237,6 +237,7 @@
           <div id="booking-details-panel" class="hidden rounded-2xl border border-slate-700 bg-slate-800/50 p-5 sm:p-6" aria-labelledby="booking-details-heading">
             <h2 id="booking-details-heading" class="text-xl font-semibold mb-2">Booking Details</h2>
             <p id="booking-details-summary" class="text-sm text-slate-200 mb-2"></p>
+             <p id="booking-details-price" class="text-sm font-semibold text-slate-200 mb-2"></p>
             <p id="booking-details-mode" class="text-sm text-slate-400 mb-5"></p>
 
             <form id="booking-details-form" novalidate>
@@ -384,7 +385,7 @@
       if (serviceCode) {
         const { data: services, error: serviceError } = await window.supabaseClient
           .from('service')
-          .select('code,name,duration_minutes')
+          .select('code,name,duration_minutes,price_cents')
           .eq('code', serviceCode)
           .eq('is_active', true)
           .limit(1);
@@ -1080,6 +1081,8 @@
       const endMinutes = selectedBookingMinutes + Number(selectedService.duration_minutes);
       document.getElementById('booking-details-summary').textContent =
         `${selectedService.name} — ${formatDateForDisplay(selectedDate)}, ${formatSlotTime(selectedBookingMinutes)} – ${formatSlotTime(endMinutes)}`;
+      document.getElementById('booking-details-price').textContent =
+        `Price: ${new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' }).format(Number(selectedService.price_cents) / 100)}`;
       document.getElementById('booking-details-mode').textContent = mode === 'client'
         ? 'Your name and email come from your client account. Mobile and pickup address can be changed for this booking.'
         : 'Guest booking: please enter your details. You do not need to create an account.';

@@ -157,10 +157,10 @@
 
   <main class="min-h-screen pt-8 pb-16">
     <section class="mx-auto max-w-6xl px-2 sm:px-6">
-      <h1 class="text-3xl font-bold mb-2">Select a Date &amp; Time</h1>
+      <h1 id="booking-step-title" class="text-3xl font-bold mb-2">Select a Date &amp; Time</h1>
       <p id="selected-service-name" class="text-slate-300 mb-8">Loading service…</p>
 
-      <div class="grid grid-cols-1 lg:grid-cols-[500px_1fr] gap-6 items-start">
+      <div id="booking-selection-step" class="grid grid-cols-1 lg:grid-cols-[500px_1fr] gap-6 items-start">
         <!-- Calendar -->
         <div class="booking-calendar rounded-2xl border border-slate-700 bg-slate-800/50 p-2 sm:p-5">
           <div class="rounded-xl bg-white p-3 sm:p-4 text-gray-800">
@@ -285,10 +285,39 @@
               <div class="flex flex-wrap justify-end gap-3 mt-6">
                 <button id="booking-back-to-timeslots" type="button" class="btn btn-primary-light">Back to Timeslots</button>
                 <button id="booking-details-continue" type="submit" class="btn btn-primary">Check Details</button>
+                <button id="booking-continue-to-payment" type="button" class="btn btn-primary hidden">Continue to Payment</button>
               </div>
               <p class="text-xs text-slate-400 mt-4">Preview only. No booking will be created and no payment will be taken.</p>
             </form>
           </div>
+        </div>
+      </div>
+
+      <!-- Payment and final booking steps are visual previews only. They share the
+           existing page to retain unsaved guest details in memory. No writes or charges. -->
+      <div id="booking-payment-step" class="hidden mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-800/50 p-5 sm:p-6">
+        <h2 class="text-xl font-semibold mb-3">Payment</h2>
+        <p class="text-sm text-amber-200 mb-5" role="status">Preview only. Stripe is not connected. Clicking Pay will simulate moving to the final step. No money will be charged.</p>
+        <h3 class="font-semibold mb-2">Booking summary</h3>
+        <p id="booking-payment-summary" class="text-sm text-slate-200 whitespace-pre-line mb-4"></p>
+        <h3 class="font-semibold mb-2">Your details</h3>
+        <p id="booking-payment-customer" class="text-sm text-slate-200 whitespace-pre-line mb-6"></p>
+        <div class="flex flex-wrap justify-end gap-3">
+          <button id="booking-payment-back" type="button" class="btn btn-primary-light">Back to Booking Details</button>
+          <button id="booking-preview-pay" type="button" class="btn btn-primary">Pay (Preview)</button>
+        </div>
+      </div>
+
+      <div id="booking-final-step" class="hidden mx-auto max-w-2xl rounded-2xl border border-slate-700 bg-slate-800/50 p-5 sm:p-6">
+        <h2 class="text-xl font-semibold mb-3">Final Booking Page (Preview)</h2>
+        <p class="text-amber-200 mb-5" role="status">This is a simulated result. No payment was taken, no booking was created and the timeslot is not reserved or confirmed.</p>
+        <h3 class="font-semibold mb-2">Booking summary</h3>
+        <p id="booking-final-summary" class="text-sm text-slate-200 whitespace-pre-line mb-4"></p>
+        <h3 class="font-semibold mb-2">Your details</h3>
+        <p id="booking-final-customer" class="text-sm text-slate-200 whitespace-pre-line mb-6"></p>
+        <div class="flex flex-wrap justify-end gap-3">
+          <button id="booking-final-back" type="button" class="btn btn-primary-light">Back to Payment</button>
+          <button id="booking-final-edit" type="button" class="btn btn-primary">Back to Booking Details</button>
         </div>
       </div>
 
@@ -321,6 +350,7 @@
       wireCalendarButtons();
       wireBookingAccountButtons();
       wireBookingDetailsForm();
+      wireBookingPreviewSteps();
 
       await waitForSupabaseClient();
 
@@ -1091,6 +1121,7 @@
       document.getElementById('booking-resume')?.classList.add('hidden');
 
       const panel = document.getElementById('booking-details-panel');
+      document.getElementById('booking-continue-to-payment')?.classList.add('hidden');
       document.getElementById('booking-times-panel')?.classList.add('hidden');
       panel.classList.remove('hidden');
       panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -1115,6 +1146,62 @@
       }
     }
 
+    // Payment preview is intentionally local to this page. Booking and customer
+    // details are not saved to sessionStorage, query strings or a database.
+    function getBookingPreviewSummary() {
+      const date = new Date(
+        Number(selectedBookingDateKey.slice(0, 4)),
+        Number(selectedBookingDateKey.slice(5, 7)) - 1,
+        Number(selectedBookingDateKey.slice(8, 10)), 12
+      );
+      const price = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' })
+        .format(Number(selectedService.price_cents) / 100);
+      return `${selectedService.name}\nDate: ${formatDateForDisplay(date)}\nTime: ${formatSlotTime(selectedBookingMinutes)} – ${formatSlotTime(selectedBookingMinutes + Number(selectedService.duration_minutes))}\nPrice: ${price}`;
+    }
+
+    function getBookingPreviewCustomer() {
+      return `${document.getElementById('booking-first-name').value.trim()} ${document.getElementById('booking-last-name').value.trim()}\n${document.getElementById('booking-email').value.trim()}\n${document.getElementById('booking-mobile').value.trim()}\nPickup: ${document.getElementById('booking-pickup-address').value.trim()}`;
+    }
+
+    function showBookingPreviewStep(step) {
+      const isSelection = step === 'selection';
+      document.getElementById('booking-selection-step').classList.toggle('hidden', !isSelection);
+      document.getElementById('booking-payment-step').classList.toggle('hidden', step !== 'payment');
+      document.getElementById('booking-final-step').classList.toggle('hidden', step !== 'final');
+      document.getElementById('booking-step-title').textContent = isSelection
+        ? 'Select a Date & Time' : step === 'payment' ? 'Payment' : 'Booking Preview';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function showPlaceholderPayment() {
+      // Keep the form values available when returning from the next steps.
+      saveBookingDetailsDraft();
+      const summary = getBookingPreviewSummary();
+      const customer = getBookingPreviewCustomer();
+      document.getElementById('booking-payment-summary').textContent = summary;
+      document.getElementById('booking-payment-customer').textContent = customer;
+      document.getElementById('booking-final-summary').textContent = summary;
+      document.getElementById('booking-final-customer').textContent = customer;
+      showBookingPreviewStep('payment');
+    }
+
+    function wireBookingPreviewSteps() {
+      document.getElementById('booking-payment-back')?.addEventListener('click', () => {
+        showBookingPreviewStep('selection');
+        // Do not repopulate the form: it has remained intact in memory.
+      });
+      document.getElementById('booking-preview-pay')?.addEventListener('click', () => {
+        // Deliberately no Stripe call, payment state change or booking creation.
+        showBookingPreviewStep('final');
+      });
+      document.getElementById('booking-final-back')?.addEventListener('click', () => {
+        showBookingPreviewStep('payment');
+      });
+      document.getElementById('booking-final-edit')?.addEventListener('click', () => {
+        showBookingPreviewStep('selection');
+      });
+    }
+
     async function checkBookingDetails(event) {
       event.preventDefault();
       if (!bookingFlowMode || !selectedBookingDateKey || selectedBookingMinutes === null) return;
@@ -1123,6 +1210,7 @@
       hideBookingPickupSuggestion();
       const status = document.getElementById('booking-details-status');
       status.classList.add('hidden');
+      document.getElementById('booking-continue-to-payment')?.classList.add('hidden');
 
       const name = document.getElementById('booking-first-name').value.trim();
       const surname = document.getElementById('booking-last-name').value.trim();
@@ -1178,6 +1266,7 @@
           showBookingDetailsStatus('Details checked, but Google address validation is unavailable. The pickup address must be checked before confirmation. No booking has been made.', true);
         } else {
           showBookingDetailsStatus('Details checked. This is a preview only: no booking has been created and no payment has been taken.');
+          document.getElementById('booking-continue-to-payment')?.classList.remove('hidden');
         }
       } catch (error) {
         console.error('[booking-time] Failed to check pickup address:', error);
@@ -1190,6 +1279,7 @@
 
     function wireBookingDetailsForm() {
       document.getElementById('booking-details-form')?.addEventListener('submit', checkBookingDetails);
+      document.getElementById('booking-continue-to-payment')?.addEventListener('click', showPlaceholderPayment);
       document.getElementById('booking-back-to-timeslots')?.addEventListener('click', backToBookingTimeslots);
       document.getElementById('booking-resume')?.addEventListener('click', resumeBookingDetails);
       document.getElementById('booking-pickup-suggestion')?.addEventListener('click', () => {
@@ -1199,11 +1289,13 @@
         clearBookingFieldError('booking-pickup-address');
         hideBookingPickupSuggestion();
         document.getElementById('booking-details-status')?.classList.add('hidden');
+        document.getElementById('booking-continue-to-payment')?.classList.add('hidden');
       });
       for (const id of BOOKING_FIELD_IDS) {
         document.getElementById(id)?.addEventListener('input', () => {
           clearBookingFieldError(id);
           document.getElementById('booking-details-status')?.classList.add('hidden');
+          document.getElementById('booking-continue-to-payment')?.classList.add('hidden');
           if (id === 'booking-pickup-address') hideBookingPickupSuggestion();
         });
       }
